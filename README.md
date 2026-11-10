@@ -24,6 +24,7 @@ python3.12 -m venv .venv
    - `submissions/`: the files from Canvas (*Assignment → Download Submissions*), unzipped as is
    - `solution.py`: a correct, fully solved copy of the notebook
    - `test_discussion2.py`: the week's tests (see below)
+   - any data files the notebook reads, e.g. `world_happiness.csv` (see below)
 2. From the project root, run:
    ```bash
    .venv/bin/python -m autograde discussion-2
@@ -121,7 +122,9 @@ python -m autograde <week>            autograde/__main__.py  (orchestrator; neve
 Inside each pytest process (`autograde/plugin.py`):
 
 1. `pytest_configure` registers `@points` and patches `statsmodels`' `get_rdataset` so datasets
-   download once into `.cache/datasets/`.
+   download once into `.cache/datasets/`. It also stubs `google.colab` so
+   `from google.colab import files` works (`files.upload()` returns `{}`), and imports matplotlib
+   once up front (its first import builds a font cache that would trip the statement timeout).
 2. During collection, it reads `CANVAS_COLUMN` / `POINTS_POSSIBLE` and checks that the points add up.
 3. The `ns` / `src` fixtures run the submission once per process (`autograde/execute.py`):
    - Each top-level statement runs in a shared namespace, like Colab's *Run all*.
@@ -131,13 +134,15 @@ Inside each pytest process (`autograde/plugin.py`):
    - A `.ipynb` renamed to `.py` is detected, and its code cells are graded.
 4. Test outcomes are written to a JSON file that the orchestrator reads.
 
-The student's code runs with a throwaway temporary directory as its working directory.
+The student's code runs with a throwaway temporary directory as its working directory. Every
+non-code file in the week folder (anything but `.py` / `.ipynb`, e.g. `world_happiness.csv`) is
+copied into it first, so `pd.read_csv("world_happiness.csv")` works as it did after the Colab upload.
+This happens in the plugin, so it applies to manual `pytest --submission` runs too.
 
 ## Known limitations
 
-- **Data files:** student code runs in a temporary directory, so `pd.read_csv("data.csv")` with a
-  relative path will fail. A week that ships data files needs them copied into that directory
-  (in `run_tests()` in `autograde/__main__.py`).
+- **Data files:** only relative paths work. A student who reads from an absolute path
+  (`/content/drive/...`, `C:\Users\...`) fails to load the data.
 - **Datasets loaded other ways:** only `statsmodels.datasets.get_rdataset` is cached. Other ways of
   loading datasets (`pd.read_csv(url)`, `seaborn.load_dataset`) hit the network for every
   submission until a similar patch is added in `autograde/execute.py`.

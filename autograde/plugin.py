@@ -10,13 +10,16 @@ Run a single submission by hand (full assertion output):
     .venv/bin/pytest discussion-1/test_discussion1.py --submission discussion-1/submissions/779727.py
 """
 
+import contextlib
 import copy
 import json
+import shutil
+import tempfile
 from pathlib import Path
 
 import pytest
 
-from autograde.execute import execute, install_dataset_cache
+from autograde.execute import execute, install_colab_stub, install_dataset_cache
 from autograde.source import Source
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,6 +27,7 @@ CACHE_DIR = ROOT / ".cache" / "datasets"
 DEFAULT_POINTS = 1
 
 _meta_key = pytest.StashKey[dict]()
+_week_key = pytest.StashKey[Path]()  # folder holding the test file and the week's data files
 _results_key = pytest.StashKey[dict]()
 _execution_key = pytest.StashKey[object]()
 
@@ -61,6 +65,11 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "points(n): points this test is worth")
     config.stash[_results_key] = {}
     install_dataset_cache(str(CACHE_DIR))
+    install_colab_stub()
+    try:  # the first import builds a font cache (~15s), which would trip the per-statement timeout
+        import matplotlib.pyplot  # noqa: F401
+    except ImportError:
+        pass
 
 
 def _points(item):
@@ -80,6 +89,7 @@ def pytest_collection_modifyitems(session, config, items):
     if abs(total - module.POINTS_POSSIBLE) > 1e-6:
         raise pytest.UsageError(
             f"@points add up to {total:g}, but POINTS_POSSIBLE = {module.POINTS_POSSIBLE:g}")
+    config.stash[_week_key] = Path(module.__file__).parent
     config.stash[_meta_key] = {
         "canvas_column": module.CANVAS_COLUMN,
         "points_possible": module.POINTS_POSSIBLE,
@@ -92,8 +102,21 @@ def _execution(config):
         path = config.getoption("--submission")
         if not path:
             pytest.fail("no --submission given", pytrace=False)
-        config.stash[_execution_key] = execute(Path(path).resolve())
+        path = Path(path).resolve()
+        # Run in a scratch directory holding the week's data files, so pd.read_csv("x.csv")
+        # works; anything the submission writes is discarded with it.
+        with tempfile.TemporaryDirectory(prefix="autograde-run-") as tmp:
+            for f in _data_files(config.stash[_week_key]):
+                shutil.copy(f, tmp)
+            with contextlib.chdir(tmp):
+                config.stash[_execution_key] = execute(path)
     return config.stash[_execution_key]
+
+
+def _data_files(week):
+    """Every non-code file in the week folder, e.g. world_happiness.csv."""
+    return [p for p in week.iterdir()
+            if p.is_file() and not p.name.startswith(".") and p.suffix not in (".py", ".ipynb")]
 
 
 @pytest.fixture(scope="session")

@@ -13,6 +13,8 @@ import json
 import os
 import pickle
 import signal
+import sys
+import types
 from dataclasses import dataclass, field
 
 STATEMENT_TIMEOUT = 10  # seconds per top-level statement
@@ -52,6 +54,23 @@ def install_dataset_cache(cache_dir):
         return result
 
     smd.get_rdataset = cached_get_rdataset
+
+
+def install_colab_stub():
+    """Let `from google.colab import files` succeed outside Colab. files.upload() returns {}
+    (nothing uploaded); the week's data files are already in the working directory instead."""
+    if "google.colab" in sys.modules:
+        return
+    google = sys.modules.get("google") or types.ModuleType("google")
+    colab = types.ModuleType("google.colab")
+    files = types.ModuleType("google.colab.files")
+    files.upload = lambda *args, **kwargs: {}
+    files.download = lambda *args, **kwargs: None
+    colab.files = files
+    google.colab = colab
+    sys.modules.setdefault("google", google)
+    sys.modules["google.colab"] = colab
+    sys.modules["google.colab.files"] = files
 
 
 def notebook_to_source(source):

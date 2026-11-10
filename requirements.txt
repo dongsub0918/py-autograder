@@ -1,4 +1,5 @@
 numpy
 pandas<3
 statsmodels
+matplotlib
 pytest
