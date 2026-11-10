@@ -18,6 +18,14 @@ python3.12 -m venv .venv
 
 `pandas` is pinned below 3.0 to match what Colab runs.
 
+A venv can't be moved: its scripts hard-code the folder path. If you move or rename the project
+folder, `.venv/bin/pytest` fails with `bad interpreter`. Recreate it in place:
+
+```bash
+/opt/homebrew/bin/python3.12 -m venv --clear .venv   # use a system python, not .venv's own
+.venv/bin/pip install -r requirements.txt
+```
+
 ## Grading a week
 
 1. Create a week folder, e.g. `discussion-2/`, containing:
@@ -25,6 +33,9 @@ python3.12 -m venv .venv
    - `solution.py`: a correct, fully solved copy of the notebook
    - `test_discussion2.py`: the week's tests (see below)
    - any data files the notebook reads, e.g. `world_happiness.csv` (see below)
+   - optionally `README.md`: grading notes for the week (what each test checks, open questions,
+     decisions). See [`discussion-1/README.md`](discussion-1/README.md) and
+     [`discussion-4/README.md`](discussion-4/README.md).
 2. From the project root, run:
    ```bash
    .venv/bin/python -m autograde discussion-2
@@ -98,15 +109,39 @@ def test_ex1_uses_arange(src):
 | `src.calls("x_fixed")` | `{"numpy.arange"}`: functions called, with import aliases resolved |
 | `src.fstring_fields("both")` | `["x", "Y"]`: the code inside each `{...}`, or `None` if not an f-string |
 | `src.hardcoded_fields("both")` | `["5", "17"]`: f-string fields that use no variable |
+| `src.call_sites()` | every call anywhere in the file (not just in assignments), as `CallSite` objects with `.func` (e.g. `"matplotlib.pyplot.scatter"`), `.code`, and `.arg(pos, kw)` |
+| `src.scatter_calls()` | `[("happiness['gdp_per_cap'] happiness=pd.read_csv(...)", "happiness['happiness_score'] ...")]`: the (x, y) arguments of every scatter-style plot call |
+| `src.expand(node, before)` | a node's source followed by `name=<rhs>` for each variable it reads, one level deep. `call_sites` and `scatter_calls` use it, so `x = df["gdp"]; plt.scatter(x, y)` still mentions `gdp`. |
 
-### Helpers and conventions
+### Helpers
 
-- `points(n)` sets how much a test is worth. Tests without it are worth 1.
-- `assert_matches(actual, expected, rtol=1e-7)` compares numbers, arrays, lists and pandas columns
-  by shape and value. A list and a numpy array with the same numbers match.
-- A test passes or fails as a whole. If two requirements should be scored separately (e.g. the
+All of these are importable from `autograde`.
+
+| Helper | What it does |
+|---|---|
+| `points(n)` | sets how much a test is worth. Tests without it are worth 1. |
+| `assert_matches(actual, expected, rtol=1e-7, atol=0)` | compares numbers, arrays, lists and pandas columns by shape and value. A list and a numpy array with the same numbers match. |
+| `assert_text(value, name)` | `value` is a non-empty string |
+| `assert_mentions(text, *phrases)` | each phrase appears, ignoring case. A tuple means any one of them will do: `("tenfold", "10x")`. |
+| `assert_number_in(text, value, rtol=0.05, atol=0, what=...)` | some number written in `text` is close to `value`. Scientific notation like `4.13e-05` counts. |
+| `numbers_in(text)` | every number in a string, as floats |
+| `assert_fitted_model(model, expected, slope_name, rtol=1e-3)` | `model` is a fitted regression with the same slope and number of observations as `expected`. Accepts `smf.ols` and `sm.OLS`, whose slope may be named `x1`. |
+| `assert_scatter(src, x=..., y=..., x_excludes=())` | the file draws a scatter plot whose x argument mentions every string in `x`, and none in `x_excludes`, and whose y argument mentions every string in `y`. Swapped axes fail with their own message. |
+
+### Conventions
+
+- **Exact variable names:** tests should check exact variable names as given in the assignment.
+- **A test passes or fails as a whole.** If two requirements should be scored separately (e.g. the
   value and the method), write them as two tests.
-- Tests should check exact variable names as given in the assignment.
+- **Where helpers go:** put reusable helpers in `autograde/`, not in a week's test file. Keep only
+  week-specific constants and expected values in the test file.
+- **Compute expected values, don't hard-code them.** Recompute them from the week's data file
+  next to the test, e.g. `pd.read_csv(Path(__file__).with_name("world_happiness.csv"))`.
+- **Use 0-point flags** for things worth seeing in `report.csv` that shouldn't change the score,
+  e.g. the method used, or an input that other tests depend on.
+- **Dependent tests fail together.** If test B's expected value depends on variable A, a wrong A
+  fails both. This is deliberate; see the open question in
+  [`discussion-1/README.md`](discussion-1/README.md).
 
 ## How it works
 
@@ -123,8 +158,10 @@ Inside each pytest process (`autograde/plugin.py`):
 
 1. `pytest_configure` registers `@points` and patches `statsmodels`' `get_rdataset` so datasets
    download once into `.cache/datasets/`. It also stubs `google.colab` so
-   `from google.colab import files` works (`files.upload()` returns `{}`), and imports matplotlib
-   once up front (its first import builds a font cache that would trip the statement timeout).
+   `from google.colab import files` works (`files.upload()` returns `{}`). It imports matplotlib
+   once up front, because its first import builds a font cache that would trip the statement
+   timeout. It also forces the non-GUI `Agg` backend. Otherwise `plt.show()` opens a window and
+   blocks, and on macOS the statement timeout can't interrupt it.
 2. During collection, it reads `CANVAS_COLUMN` / `POINTS_POSSIBLE` and checks that the points add up.
 3. The `ns` / `src` fixtures run the submission once per process (`autograde/execute.py`):
    - Each top-level statement runs in a shared namespace, like Colab's *Run all*.
@@ -146,6 +183,12 @@ This happens in the plugin, so it applies to manual `pytest --submission` runs t
 - **Datasets loaded other ways:** only `statsmodels.datasets.get_rdataset` is cached. Other ways of
   loading datasets (`pd.read_csv(url)`, `seaborn.load_dataset`) hit the network for every
   submission until a similar patch is added in `autograde/execute.py`.
+- **Plots are graded from source code only.** The autograder never looks at figures.
+  `assert_scatter` checks the call's arguments by substring and follows variables only one level.
+  It counts a plot call even if that statement raised an error.
+- **Only the packages in `requirements.txt` are installed.** A student's `import seaborn` fails
+  and that statement is skipped. Source checks still see their `sns.*` calls, but anything
+  computed with seaborn is lost.
 - **Not a security sandbox:** submissions run as your user, with your file and network access.
   Process isolation protects against crashes and infinite loops, not malicious code.
 - **Unix only:** per-statement timeouts use `SIGALRM` (macOS/Linux).
