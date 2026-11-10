@@ -67,6 +67,11 @@ def pytest_configure(config):
     install_dataset_cache(str(CACHE_DIR))
     install_colab_stub()
     try:  # the first import builds a font cache (~15s), which would trip the per-statement timeout
+        import matplotlib
+        # Non-GUI backend: otherwise plt.show() opens a window and blocks (on macOS the
+        # statement timeout can't interrupt it). __main__ also sets MPLBACKEND=Agg, but a
+        # manual `pytest --submission` run doesn't go through it.
+        matplotlib.use("Agg")
         import matplotlib.pyplot  # noqa: F401
     except ImportError:
         pass
