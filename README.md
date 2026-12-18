@@ -140,8 +140,7 @@ All of these are importable from `autograde`.
 - **Use 0-point flags** for things worth seeing in `report.csv` that shouldn't change the score,
   e.g. the method used, or an input that other tests depend on.
 - **Dependent tests fail together.** If test B's expected value depends on variable A, a wrong A
-  fails both. This is deliberate; see the open question in
-  [`discussion-1/README.md`](discussion-1/README.md).
+  fails both. See [When manual intervention is needed](#when-manual-intervention-is-needed).
 
 ## How it works
 
@@ -175,6 +174,48 @@ The student's code runs with a throwaway temporary directory as its working dire
 non-code file in the week folder (anything but `.py` / `.ipynb`, e.g. `world_happiness.csv`) is
 copied into it first, so `pd.read_csv("world_happiness.csv")` works as it did after the Colab upload.
 This happens in the plugin, so it applies to manual `pytest --submission` runs too.
+
+## When manual intervention is needed
+
+The autograder's scores are a starting point, not always the final grade. Two kinds of problems
+need a person to step in.
+
+### Propagated mistakes
+
+**By its nature, the autograder propagates mistakes and takes off points for each one.** It runs
+the student's file top to bottom and compares each variable with a fixed expected value. So one
+mistake early in the file fails every test that depends on it, even when the later work is right:
+
+- **A wrong variable:** if `actual_happiness` is wrong, a `residual_70` computed correctly from it
+  still fails, because it's compared with the residual for the correct value.
+- **A failed statement:** if a statement raises an error, every variable it would have defined is
+  missing, and every later statement that uses them fails too. The most damaging case is the data
+  file not loading, e.g. read from an absolute path on the student's own computer. Then nearly every
+  test fails.
+
+The automatic run doesn't correct for this. To grade fairly, rescore affected students by hand:
+
+1. **Find candidates** in `report.csv`:
+   - many failed tests within one exercise or chain of exercises;
+   - an error in `Notes` followed by many `NameError`s;
+   - a low score next to code that looks mostly right.
+2. **Take off points once,** for the test of the mistake itself.
+3. **Credit the dependent tests:** re-check each one against the student's **own** upstream value,
+   assuming that value were right, and credit it if it passes. For a file that failed to run
+   (e.g. the data path), fix the cause in a copy of the submission and regrade the copy.
+4. **Record the result** in the week's `results/` folder, e.g. `results/propagation_rescore.txt`
+   with ID, original score and rescored score. `results/` isn't committed to git.
+
+### Answers that aren't code
+
+The autograder checks values and code. It can't judge written answers, such as an interpretation
+or a paragraph explaining a result. Keyword checks aren't enough: text that contains the right
+words and numbers but makes no sense still passes them.
+
+Grade such questions manually, and leave them out of the test file. `POINTS_POSSIBLE` must cover
+only the autograded tests. Record the manual scores in the week's `results/` folder (e.g. as extra
+columns in `report.csv`, plus a separate copy, since a rerun rewrites `report.csv`). Document
+the rubric in the week's `README.md`.
 
 ## Known limitations
 

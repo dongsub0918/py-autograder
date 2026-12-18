@@ -1,15 +1,17 @@
 """Discussion 4: Correlation and simple linear regression.
 
-Graded: Part 2 (Homework, Exercises 6-12) and Part 3 (Exercises 13-15). Each exercise is worth
-the same, split evenly among its tests. Variable names must match exactly.
+Graded: Part 2 (Homework, Exercises 6-12) and Part 3 (Exercises 13-14). Each exercise is worth
+10 points, split evenly among its tests. Variable names must match exactly.
+
+Exercise 15 (report paragraph) is graded manually and isn't in this file. Its 10 points aren't in
+POINTS_POSSIBLE, so scores here are out of 90.
 
 Expected values are recomputed from world_happiness.csv. Coefficients use rtol=1e-3 so that
 values copied from the summary table (4 significant digits) still pass.
 
-Ex 14 and Ex 15 are a proposal pending discussion with the professor; see README.md.
+Ex 14 is a proposal pending discussion with the professor; see README.md.
 """
 
-import re
 from pathlib import Path
 
 import numpy as np
@@ -20,12 +22,12 @@ from autograde import (assert_fitted_model, assert_matches, assert_mentions, ass
                        assert_scatter, assert_text, points)
 
 CANVAS_COLUMN = "Discussion Assignment #2 (3317196)"
-POINTS_POSSIBLE = 100
-PER_EXERCISE = POINTS_POSSIBLE / 10  # Exercises 6-15
+MANUAL_POINTS = 10                     # Ex 15, graded manually
+POINTS_POSSIBLE = 100 - MANUAL_POINTS  # autograded part only: Exercises 6-14
+PER_EXERCISE = 10
 
 COEF_RTOL = 1e-3       # coefficients read off the summary table
 RESIDUAL_ATOL = 0.005  # Ex 14: residual, absolute (residuals can be close to 0)
-R_ATOL = 0.01          # Ex 15: r written as 0.74 or 0.743
 
 # Expected values
 DATA = pd.read_csv(Path(__file__).with_name("world_happiness.csv"))
@@ -33,7 +35,6 @@ DATA["log_gdp"] = np.log10(DATA["gdp_per_cap"])
 COMPLETE = DATA.dropna(subset=["happiness_score", "life_expectancy"])
 N_TOTAL = len(DATA)
 N_COMPLETE = len(COMPLETE)
-R = DATA["life_expectancy"].corr(DATA["happiness_score"])
 MODEL1 = smf.ols("happiness_score ~ life_expectancy", data=DATA).fit()
 MODEL2 = smf.ols("happiness_score ~ gdp_per_cap", data=DATA).fit()
 MODEL3 = smf.ols("happiness_score ~ log_gdp", data=DATA).fit()
@@ -178,43 +179,5 @@ def test_ex14_residual_70(ns):
          f"or {at_70:.4f} (vs. pred_70). Sign is actual minus predicted.")
 
 
-# Exercise 15 (PROPOSAL, see README): report paragraph. Keyword checks only; the quality of the
-# writing isn't graded.
-NEGATION = re.compile(r"\b(not|cannot|can't|can not|doesn't|does not|don't|do not|isn't|is not|"
-                      r"no|never|without)\b", re.IGNORECASE)
-CONFOUNDER = ("confound", "third factor", "third variable", "lurking", "other factor", "other variable")
-
-
-def _sentences(text):
-    # Split after . ! ? followed by whitespace, so decimals like 0.743 stay whole.
-    return [s for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s]
-
-
-@points(PER_EXERCISE / 3)
-def test_ex15_report_phrases(ns):
-    assert_text(ns.report_paragraph, "report_paragraph")
-    assert_mentions(ns.report_paragraph, "associated with", "on average")
-
-
-@points(PER_EXERCISE / 3)
-def test_ex15_report_numbers(ns):
-    assert_text(ns.report_paragraph, "report_paragraph")
-    assert_number_in(ns.report_paragraph, R, rtol=0, atol=R_ATOL, what="r")
-    assert_number_in(ns.report_paragraph, B1, what="slope b1")
-
-
-# A sentence that mentions causation together with a negation ("cannot say ... causes"), or a
-# mention of confounding ("a third factor"). "Life expectancy causes happiness" fails.
-@points(PER_EXERCISE / 3)
-def test_ex15_report_causal_caveat(ns):
-    text = ns.report_paragraph
-    assert_text(text, "report_paragraph")
-    negated_cause = any("caus" in s.lower() and NEGATION.search(s) for s in _sentences(text))
-    confounder = any(c in text.lower() for c in CONFOUNDER)
-    assert negated_cause or confounder, f"no causal caveat found: {text!r}"
-
-
-@points(0)  # flag only
-def test_ex15_report_length_flag(ns):
-    n = len(_sentences(ns.report_paragraph))
-    assert 3 <= n <= 5, f"report_paragraph has {n} sentences, asked for 3-5"
+# Exercise 15 (report_paragraph) is graded manually, not here. It's worth MANUAL_POINTS,
+# which are added to the autograded score outside this file.

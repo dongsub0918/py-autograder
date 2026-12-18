@@ -47,6 +47,16 @@ def assert_text(value, name="value"):
     assert isinstance(value, str) and value.strip(), f"`{name}` should be a non-empty string, got {value!r}"
 
 
+def assert_answered(value, name="value", placeholders=()):
+    """`value` is a non-empty string that isn't one of the template's placeholders. Whitespace
+    and case are ignored when comparing, so the template's own '\\nWrite your answer here.\\n'
+    still counts as unanswered. This checks completion only, never content."""
+    assert_text(value, name)
+    norm = " ".join(value.split()).lower()
+    left = [p for p in placeholders if " ".join(p.split()).lower() == norm]
+    assert not left, f"`{name}` still holds the template text: {value.strip()!r}"
+
+
 def assert_mentions(text, *phrases):
     """Each phrase appears in `text`, ignoring case. A tuple means any one of those will do:
         assert_mentions(s, "associated with", ("tenfold", "ten times", "10x"))"""
